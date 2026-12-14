@@ -51,16 +51,58 @@ export function getAiClient(): GoogleGenAI {
 export function extractErrorInfo(error: unknown): { status: number; message: string } {
   if (error instanceof Error) {
     const anyErr = error as Error & { status?: number; code?: number };
-    const status =
+    let status =
       typeof anyErr.status === "number" && anyErr.status >= 400 && anyErr.status < 600
         ? anyErr.status
         : typeof anyErr.code === "number" && anyErr.code >= 400 && anyErr.code < 600
           ? anyErr.code
           : 500;
-    return {
-      status,
-      message: error.message || "Unexpected server error while contacting Gemini API.",
-    };
+
+    let rawMessage = error.message || "Unexpected server error while contacting Gemini API.";
+    try {
+      const parsed = JSON.parse(rawMessage) as {
+        error?: { code?: number; status?: string; message?: string };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === "number" && parsed.error.code >= 400 && parsed.error.code < 600) {
+          status = parsed.error.code;
+        }
+        if (parsed.error.status === "RESOURCE_EXHAUSTED" || status === 429) {
+          return {
+            status: 429,
+            message:
+              "Daily free-tier usage limit reached (429). Please wait and try again later, or use a billing-enabled Gemini API key.",
+          };
+        }
+        if (
+          parsed.error.status === "PERMISSION_DENIED" ||
+          parsed.error.status === "UNAUTHENTICATED" ||
+          rawMessage.includes("API_KEY_INVALID") ||
+          status === 403
+        ) {
+          return {
+            status: status === 403 ? 403 : 400,
+            message:
+              "The Gemini API key on the server was rejected. Please verify GEMINI_API_KEY in your environment settings.",
+          };
+        }
+        if (parsed.error.message) {
+          rawMessage = parsed.error.message;
+        }
+      }
+    } catch {
+      // Non-JSON error message; keep rawMessage
+    }
+
+    if (status === 429 || rawMessage.includes("RESOURCE_EXHAUSTED")) {
+      return {
+        status: 429,
+        message:
+          "Daily free-tier usage limit reached (429). Please wait and try again later, or use a billing-enabled Gemini API key.",
+      };
+    }
+
+    return { status, message: rawMessage };
   }
   return {
     status: 500,

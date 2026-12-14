@@ -16,6 +16,7 @@ export default function App() {
   const [chatService, setChatService] = useState<ChatService | null>(null);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [initError, setInitError] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const directUrl = window.location.origin;
@@ -31,15 +32,18 @@ export default function App() {
       try {
         const service = new ChatService();
         setChatService(service);
+        setInitError(false);
 
         setIsLoading(true);
         const text = await service.initChat();
         setMessages([{ role: 'model', text }]);
       } catch (error) {
         console.error('Failed to initialize chat:', error);
+        const detail = error instanceof Error ? error.message : 'Connection error.';
+        setInitError(true);
         setMessages([{ 
           role: 'model', 
-          text: "I'm sorry, I'm having a hard time starting up right now. This usually happens if the connection is unstable or the service is temporarily busy." 
+          text: `I'm sorry, I'm having a hard time starting up right now. (${detail})` 
         }]);
       } finally {
         setIsLoading(false);
@@ -51,6 +55,7 @@ export default function App() {
 
   const handleRetry = () => {
     setMessages([]);
+    setInitError(false);
     const initChat = async () => {
       try {
         const service = new ChatService();
@@ -60,7 +65,9 @@ export default function App() {
         setMessages([{ role: 'model', text }]);
       } catch (error) {
         console.error('Retry failed:', error);
-        setMessages([{ role: 'model', text: "Still having trouble. Please try refreshing the entire page." }]);
+        const detail = error instanceof Error ? error.message : 'Connection error.';
+        setInitError(true);
+        setMessages([{ role: 'model', text: `Still having trouble starting up. (${detail})` }]);
       } finally {
         setIsLoading(false);
       }
@@ -107,7 +114,13 @@ export default function App() {
       }
     } catch (error) {
       console.error('Error sending message:', error);
-      setMessages(prev => [...prev, { role: 'model', text: "Sorry, I hit a bit of a snag. Could you try saying that again?" }]);
+      const detail = error instanceof Error ? error.message : '';
+      setMessages(prev => [...prev, {
+        role: 'model',
+        text: detail
+          ? `Sorry, I hit a bit of a snag: ${detail}`
+          : "Sorry, I hit a bit of a snag. Could you try saying that again?"
+      }]);
     } finally {
       setIsLoading(false);
     }
@@ -118,15 +131,18 @@ export default function App() {
       const service = new ChatService();
       setChatService(service);
       setMessages([]);
+      setInitError(false);
       setIsLoading(true);
       try {
         const text = await service.initChat();
         setMessages([{ role: 'model', text }]);
       } catch (error) {
         console.error('Failed to reset chat:', error);
+        const detail = error instanceof Error ? error.message : 'Connection error.';
+        setInitError(true);
         setMessages([{
           role: 'model',
-          text: "I'm sorry, I'm having a hard time starting up right now. This usually happens if the connection is unstable or the service is temporarily busy."
+          text: `I'm sorry, I'm having a hard time starting up right now. (${detail})`
         }]);
       } finally {
         setIsLoading(false);
@@ -259,7 +275,7 @@ export default function App() {
                   <div className="markdown-body text-[15px] leading-relaxed">
                     <Markdown>{msg.text}</Markdown>
                   </div>
-                  {msg.role === 'model' && messages.length === 1 && msg.text.includes("trouble") && (
+                  {msg.role === 'model' && messages.length === 1 && initError && (
                     <button 
                       onClick={handleRetry}
                       className="mt-4 flex items-center gap-2 text-xs font-semibold text-[#5A5A40] hover:underline"

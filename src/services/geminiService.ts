@@ -3,6 +3,21 @@ export interface Message {
   text: string;
 }
 
+async function parseErrorResponse(response: Response, fallback: string): Promise<string> {
+  const raw = await response.text().catch(() => "");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) {
+        return parsed.error;
+      }
+    } catch {
+      return `Server returned ${response.status}: ${raw.slice(0, 140)}`;
+    }
+  }
+  return `${fallback} (HTTP ${response.status})`;
+}
+
 export class ChatService {
   async initChat(): Promise<string> {
     const response = await fetch("/api/chat/init", {
@@ -12,12 +27,17 @@ export class ChatService {
       },
     });
 
+    if (!response.ok) {
+      const errorMsg = await parseErrorResponse(response, "Failed to start conversation.");
+      throw new Error(errorMsg);
+    }
+
     const data = (await response.json().catch(() => ({}))) as {
       text?: string;
       error?: string;
     };
 
-    if (!response.ok || !data.text) {
+    if (!data.text) {
       throw new Error(data.error || "Failed to start conversation.");
     }
 
@@ -37,10 +57,8 @@ export class ChatService {
     });
 
     if (!response.ok) {
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      throw new Error(data.error || "Failed to get response from server.");
+      const errorMsg = await parseErrorResponse(response, "Failed to get response from server.");
+      throw new Error(errorMsg);
     }
 
     if (!response.body) {
