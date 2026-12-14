@@ -21,7 +21,7 @@ Rules:
 8. Start by asking: "Hi there! I'd love to hear about your business. What's the big idea you're working on?"`;
 
 export const INITIAL_PROMPT =
-  "Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.";
+  "Hello! I'm a student entrepreneur ready to pitch my business idea to you.";
 
 export interface ClientMessage {
   role: "user" | "model";

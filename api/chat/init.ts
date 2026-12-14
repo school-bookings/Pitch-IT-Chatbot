@@ -20,7 +20,7 @@ Rules:
 8. Start by asking: "Hi there! I'd love to hear about your business. What's the big idea you're working on?"`;
 
 const INITIAL_PROMPT =
-  "Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.";
+  "Hello! I'm a student entrepreneur ready to pitch my business idea to you.";
 
 function extractErrorInfo(error: unknown): { status: number; message: string } {
   if (error instanceof Error) {
