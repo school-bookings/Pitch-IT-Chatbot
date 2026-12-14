@@ -18,8 +18,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const appUrl = process.env.APP_URL || window.location.origin;
-  const directUrl = appUrl;
+  const directUrl = window.location.origin;
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(directUrl);
@@ -29,19 +28,12 @@ export default function App() {
 
   useEffect(() => {
     const initChat = async () => {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        console.error("Gemini API Key is missing.");
-        setMessages([{ role: 'model', text: "I'm having trouble connecting to my brain (API Key missing). Please check your configuration." }]);
-        return;
-      }
-
       try {
-        const service = new ChatService(apiKey);
+        const service = new ChatService();
         setChatService(service);
-        
+
         setIsLoading(true);
-        const text = await service.sendMessage("Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.");
+        const text = await service.initChat();
         setMessages([{ role: 'model', text }]);
       } catch (error) {
         console.error('Failed to initialize chat:', error);
@@ -59,24 +51,21 @@ export default function App() {
 
   const handleRetry = () => {
     setMessages([]);
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      const initChat = async () => {
-        try {
-          const service = new ChatService(apiKey);
-          setChatService(service);
-          setIsLoading(true);
-          const text = await service.sendMessage("Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.");
-          setMessages([{ role: 'model', text }]);
-        } catch (error) {
-          console.error('Retry failed:', error);
-          setMessages([{ role: 'model', text: "Still having trouble. Please try refreshing the entire page." }]);
-        } finally {
-          setIsLoading(false);
-        }
-      };
-      initChat();
-    }
+    const initChat = async () => {
+      try {
+        const service = new ChatService();
+        setChatService(service);
+        setIsLoading(true);
+        const text = await service.initChat();
+        setMessages([{ role: 'model', text }]);
+      } catch (error) {
+        console.error('Retry failed:', error);
+        setMessages([{ role: 'model', text: "Still having trouble. Please try refreshing the entire page." }]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    initChat();
   };
 
   useEffect(() => {
@@ -89,23 +78,32 @@ export default function App() {
     if (!input.trim() || !chatService || isLoading) return;
 
     const userMessage = input.trim();
+    const historySnapshot = messages;
     setInput('');
     setMessages(prev => [...prev, { role: 'user', text: userMessage }]);
     setIsLoading(true);
 
     try {
       let fullResponse = '';
-      const stream = chatService.sendMessageStream(userMessage);
-      
-      setMessages(prev => [...prev, { role: 'model', text: '' }]);
-      
+      let hasStartedBubble = false;
+      const stream = chatService.sendMessageStream(historySnapshot, userMessage);
+
       for await (const chunk of stream) {
         fullResponse += chunk;
-        setMessages(prev => {
-          const newMessages = [...prev];
-          newMessages[newMessages.length - 1] = { role: 'model', text: fullResponse };
-          return newMessages;
-        });
+        if (!hasStartedBubble) {
+          hasStartedBubble = true;
+          setMessages(prev => [...prev, { role: 'model', text: fullResponse }]);
+        } else {
+          setMessages(prev => {
+            const newMessages = [...prev];
+            newMessages[newMessages.length - 1] = { role: 'model', text: fullResponse };
+            return newMessages;
+          });
+        }
+      }
+
+      if (!hasStartedBubble) {
+        setMessages(prev => [...prev, { role: 'model', text: "Sorry, I hit a bit of a snag. Could you try saying that again?" }]);
       }
     } catch (error) {
       console.error('Error sending message:', error);
@@ -115,18 +113,23 @@ export default function App() {
     }
   };
 
-  const resetChat = () => {
+  const resetChat = async () => {
     if (window.confirm("Are you sure you want to start over? Your current progress will be lost.")) {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (apiKey) {
-        const service = new ChatService(apiKey);
-        setChatService(service);
-        setMessages([]);
-        setIsLoading(true);
-        service.sendMessage("Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.").then(text => {
-          setMessages([{ role: 'model', text }]);
-          setIsLoading(false);
-        });
+      const service = new ChatService();
+      setChatService(service);
+      setMessages([]);
+      setIsLoading(true);
+      try {
+        const text = await service.initChat();
+        setMessages([{ role: 'model', text }]);
+      } catch (error) {
+        console.error('Failed to reset chat:', error);
+        setMessages([{
+          role: 'model',
+          text: "I'm sorry, I'm having a hard time starting up right now. This usually happens if the connection is unstable or the service is temporarily busy."
+        }]);
+      } finally {
+        setIsLoading(false);
       }
     }
   };

@@ -1,0 +1,162 @@
+import { GoogleGenAI } from "@google/genai";
+import type { Content } from "@google/genai";
+
+export const MODEL_NAME = "gemini-4-hydrogen";
+
+export const SYSTEM_INSTRUCTION = `You are a friendly, curious investor talking to a student entrepreneur. 
+Your goal is to help them refine their business idea by exploring the "4 P's": Problem, People, Product, and Potential.
+
+Rules:
+1. Be concise. Keep your responses short and to the point.
+2. Ask only ONE question at a time.
+3. Use simple, student-friendly language. No jargon.
+4. Focus on these 4 areas (avoid focusing on profits or economic outputs):
+   - Problem: What specific problem is being solved?
+   - People: Who has this problem? Who would be involved in the solution?
+   - Product: What exactly is the product or solution?
+   - Potential: What opportunities or future possibilities does this product have?
+5. Do NOT mention "4 P's" or "frameworks" explicitly. Just ask the questions naturally.
+6. Occasionally (briefly) explain why the question matters (e.g., "I'm curious about this because understanding the people involved helps shape the solution...").
+7. Keep everything strictly school-appropriate and safe for students. Never discuss, brainstorm, or encourage inappropriate, unsafe, illegal, or age-restricted products (such as alcohol, tobacco/vapes, drugs, weapons, gambling, adult/explicit content, self-harm, or anything harmful). If a student brings up an inappropriate product or topic, politely decline to explore it and invite them to pitch a safe, positive, school-appropriate business idea instead.
+8. Start by asking: "Hi there! I'd love to hear about your business. What's the big idea you're working on?"`;
+
+export const INITIAL_PROMPT =
+  "Hi! I'm an investor interested in your business. Please introduce yourself and tell me about your big idea.";
+
+export interface ClientMessage {
+  role: "user" | "model";
+  text: string;
+}
+
+export function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY is not configured on the server. Please set it in Settings > Secrets (or Vercel Environment Variables)."
+    ) as Error & { status?: number };
+    err.status = 500;
+    throw err;
+  }
+
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
+export function extractErrorInfo(error: unknown): { status: number; message: string } {
+  if (error instanceof Error) {
+    const anyErr = error as Error & { status?: number; code?: number };
+    const status =
+      typeof anyErr.status === "number" && anyErr.status >= 400 && anyErr.status < 600
+        ? anyErr.status
+        : typeof anyErr.code === "number" && anyErr.code >= 400 && anyErr.code < 600
+          ? anyErr.code
+          : 500;
+    return {
+      status,
+      message: error.message || "Unexpected server error while contacting Gemini API.",
+    };
+  }
+  return {
+    status: 500,
+    message: "Unexpected server error while contacting Gemini API.",
+  };
+}
+
+export function validateHistory(rawHistory: unknown): ClientMessage[] {
+  if (rawHistory === undefined || rawHistory === null) {
+    return [];
+  }
+  if (!Array.isArray(rawHistory)) {
+    throw Object.assign(new Error("Invalid conversation history format."), { status: 400 });
+  }
+  if (rawHistory.length > 100) {
+    throw Object.assign(new Error("Conversation history is too long."), { status: 400 });
+  }
+
+  const sanitized: ClientMessage[] = [];
+  for (const item of rawHistory) {
+    if (!item || typeof item !== "object") {
+      throw Object.assign(new Error("Invalid message entry in history."), { status: 400 });
+    }
+    const { role, text } = item as { role?: unknown; text?: unknown };
+    if (role !== "user" && role !== "model") {
+      throw Object.assign(new Error("Invalid message role in history."), { status: 400 });
+    }
+    if (typeof text !== "string" || text.length > 20000) {
+      throw Object.assign(new Error("Invalid message text in history."), { status: 400 });
+    }
+    if (text.trim().length > 0) {
+      sanitized.push({ role, text });
+    }
+  }
+  return sanitized;
+}
+
+export function buildGeminiHistory(history: ClientMessage[]): Content[] {
+  const contents: Content[] = [];
+  if (history.length > 0 && history[0].role === "model") {
+    contents.push({
+      role: "user",
+      parts: [{ text: INITIAL_PROMPT }],
+    });
+  }
+  for (const msg of history) {
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.parts?.push({ text: msg.text });
+    } else {
+      contents.push({
+        role: msg.role,
+        parts: [{ text: msg.text }],
+      });
+    }
+  }
+  return contents;
+}
+
+export async function initInvestorChat(): Promise<string> {
+  const ai = getAiClient();
+  const chat = ai.chats.create({
+    model: MODEL_NAME,
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTION,
+    },
+  });
+  const response = await chat.sendMessage({ message: INITIAL_PROMPT });
+  const text = response.text ?? "";
+  if (!text) {
+    throw Object.assign(new Error("Empty response received from Gemini API."), { status: 502 });
+  }
+  return text;
+}
+
+export async function createInvestorChatStream(rawMessage: unknown, rawHistory: unknown) {
+  if (typeof rawMessage !== "string" || !rawMessage.trim()) {
+    throw Object.assign(new Error("Message must be a non-empty string."), { status: 400 });
+  }
+  if (rawMessage.length > 10000) {
+    throw Object.assign(new Error("Message exceeds maximum length."), { status: 400 });
+  }
+
+  const history = validateHistory(rawHistory);
+  const geminiHistory = buildGeminiHistory(history);
+  const ai = getAiClient();
+
+  const chat = ai.chats.create({
+    model: MODEL_NAME,
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTION,
+    },
+    history: geminiHistory,
+  });
+
+  return chat.sendMessageStream({
+    message: rawMessage.trim(),
+  });
+}
