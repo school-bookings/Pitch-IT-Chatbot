@@ -1,5 +1,8 @@
 {
   "name": "Founder's Friend: The Student Investor Chatbot",
   "description": "A friendly, curious investor chatbot designed to help student entrepreneurs refine their business ideas through reflective questioning and the PSI framework.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
